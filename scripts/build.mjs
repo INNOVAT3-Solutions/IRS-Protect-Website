@@ -274,6 +274,8 @@ function pageMeta(doc, page, lang, dict) {
     noindex: page.noindex,
     ldJson: page.notFound ? null : jsonLd(doc, page, lang, dict),
     preloadHero: page.slug === '',
+    /* No Meta Pixel where people upload IRS notices or sign in. */
+    noPixel: page.slug === 'submit-notice' || page.slug === 'login',
     ogType: 'website'
   };
 }
@@ -343,6 +345,21 @@ function writeHead(doc, m, version) {
     }
     const clarityHost = SITE.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     add(el(doc, 'script', {}, `if(location.hostname==='${clarityHost}'||location.hostname==='www.${clarityHost}'){(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","${clarityId}");}`));
+  }
+
+  /* Meta Pixel (ad measurement), when configured in js/config.js. Same
+     production-hostname guard as Clarity, so previews and local servers send
+     Meta nothing. autoConfig is off: the pixel only sends PageView and the
+     events js/site.js fires (Lead on the enroll page), never anything it
+     scrapes from buttons or forms. Left off the notice-upload and sign-in
+     pages. Its server half, the Conversions API, runs in the dashboard. */
+  if (CONFIG.metaPixelId && !m.noPixel) {
+    const pixelId = String(CONFIG.metaPixelId).trim();
+    if (!/^\d{10,20}$/.test(pixelId)) {
+      throw new Error('js/config.js: metaPixelId does not look like a Meta Pixel ID: ' + CONFIG.metaPixelId);
+    }
+    const pixelHost = SITE.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    add(el(doc, 'script', {}, `if(location.hostname==='${pixelHost}'||location.hostname==='www.${pixelHost}'){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('set','autoConfig',false,'${pixelId}');fbq('init','${pixelId}');fbq('track','PageView');}`));
   }
 
   head.querySelectorAll('link[href], script[src]').forEach((n) => {

@@ -16,6 +16,43 @@
   function pageUrl(slug) { return ((I && I.lang === 'en') ? '/en/' : '/') + slug; }
   /* Conversion events for Vercel Web Analytics (no-op when it isn't loaded). */
   function track(name, data) { try { if (window.va) window.va('event', { name: name, data: data || {} }); } catch (e) { /* ignore */ } }
+  /* ---- Ad attribution (Meta Pixel + the dashboard's Conversions API) ----
+     The first page of a visit keeps its UTMs, Meta's click id (fbclid) and a
+     ?ref=followup flag in sessionStorage, so they survive the walk to /enroll.
+     Nothing here is personal: the enroll form's details go to the dashboard,
+     which hashes them before Meta sees them. */
+  var ATTR_KEY = 'ipp_attr';
+  function readAttr() { try { return JSON.parse(sessionStorage.getItem(ATTR_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function captureAttribution() {
+    try {
+      var q = new URLSearchParams(location.search); var a = readAttr(); var changed = false;
+      ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid'].forEach(function (k) {
+        var v = q.get(k); if (v && !a[k]) { a[k] = v.slice(0, 200); changed = true; }
+      });
+      if (a.fbclid && !a.fbclid_at) { a.fbclid_at = Date.now(); changed = true; }
+      if (q.get('ref') === 'followup' && !a.followup) { a.followup = true; changed = true; }
+      if (changed) sessionStorage.setItem(ATTR_KEY, JSON.stringify(a));
+    } catch (e) { /* storage blocked: attribution is best-effort */ }
+  }
+  function cookie(name) {
+    var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  function randomId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  /* What the enroll request carries for the Conversions API. */
+  function metaAttribution(leadEventId) {
+    var a = readAttr();
+    var fbc = cookie('_fbc') || (a.fbclid ? 'fb.1.' + (a.fbclid_at || Date.now()) + '.' + a.fbclid : null);
+    var utm = {};
+    ['source', 'medium', 'campaign', 'content', 'term'].forEach(function (k) { if (a['utm_' + k]) utm[k] = a['utm_' + k]; });
+    var out = { lead_event_id: leadEventId, fire_lead: !a.followup, event_source_url: location.href.split('#')[0].slice(0, 1000), utm: utm };
+    var fbp = cookie('_fbp'); if (fbp) out.fbp = fbp;
+    if (fbc) out.fbc = fbc;
+    return out;
+  }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   /* ------------------------------------------------------------------------
@@ -360,6 +397,8 @@
     var freeMonths = Math.max(0, Number(plan.freeMonths) || 0);
     var lang = function () { return I ? I.lang : 'es'; };
     var btn = $('[data-submit]', form) || $('button[type="submit"]', form);
+    /* One Lead per page view: a retry after an error reuses the id, so Meta counts it once. */
+    var leadEventId = randomId();
 
     function fmt(n) { return '$' + Number(n).toFixed(2); }
     function longDate(d) { return d.toLocaleDateString(lang() === 'en' ? 'en-US' : 'es-US', { year: 'numeric', month: 'long', day: 'numeric' }); }
@@ -427,6 +466,7 @@
       var zip = value('zip'); if (zip) body.zip = zip;
       var fs = form.querySelector('select[name="filing_status"]');
       if (fs && fs.value) body.filingStatus = fs.value;
+      body.meta = metaAttribution(leadEventId);
       return fetch(base + '/api/checkout/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         /* No answer at all -- offline, or a crash whose reply carried no CORS header. */
         .catch(function () { throw { code: 'network' }; })
@@ -452,6 +492,10 @@
       if (cur < panels.length - 1) { show(cur + 1); return; }
       setBusy(btn, true);
       btn.innerHTML = '<span class="spinner" aria-hidden="true"></span>' + esc(t('enroll_redirect'));
+      /* The browser half of the Lead; the dashboard sends the server half
+         under the same id once the checkout exists. Not for a ?ref=followup
+         revisit, whose person is already a lead. */
+      try { if (window.fbq && !readAttr().followup) window.fbq('track', 'Lead', {}, { eventID: leadEventId }); } catch (err) { /* ignore */ }
       checkoutUrl()
         .then(function (url) { track('enroll_checkout_open', { lang: lang() }); window.location.assign(url); })
         .catch(function (err) {
@@ -658,6 +702,7 @@
      Boot
      ------------------------------------------------------------------------ */
   function init() {
+    captureAttribution();
     wireConfig();
     initHeader();
     initAccordions();

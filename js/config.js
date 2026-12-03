@@ -85,6 +85,15 @@ window.SITE_CONFIG = {
      Masking to Strict: IRS notices and tax details must never be recorded. */
   clarityProjectId: 'z7g4as3shr',
 
+  /* Meta Pixel (Facebook/Instagram ad measurement). The dataset id from Meta
+     Events Manager. Blank = no pixel. Like Clarity it loads only on the
+     production hostnames, and never on /submit-notice or /login. It sends
+     PageView, and Lead when the enroll page's details step is accepted; the
+     dashboard's Conversions API sends the same Lead (same event id, so Meta
+     counts it once) plus StartTrial and Purchase from Stripe. Run the build
+     after changing it. */
+  metaPixelId: '1228689406172925',
+
   /* Phone-number capture in the forms. The A2P registration review that paused
      it was approved on 2026-11-18, so the fields are shown again (the notice
      form's phone is required, the contact form's is optional, and the enroll
